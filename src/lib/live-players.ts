@@ -148,7 +148,8 @@ function findPremades(players: LivePlayerInfo[], matchesOf: Map<string, Match[]>
 
 type RoleGames = Record<string, Partial<Record<Role, number>>>;
 
-function mainRoleOf(top: ChampionMastery[] | null, recent: LiveRecentGame[] | null, roleGames: RoleGames | null): LivePlayerInfo["mainRole"] {
+/** Cuánto juega cada línea (suma 1), según su maestría y sus últimas partidas; null sin datos. */
+function roleSharesOf(top: ChampionMastery[] | null, recent: LiveRecentGame[] | null, roleGames: RoleGames | null): Record<Role, number> | null {
   const score = Object.fromEntries(ROLES.map((r) => [r, 0])) as Record<Role, number>;
   let weight = 0;
   // Maestría: cada campeón reparte sus puntos según en qué línea se juega (pesa 60 %).
@@ -169,9 +170,15 @@ function mainRoleOf(top: ChampionMastery[] | null, recent: LiveRecentGame[] | nu
     weight += 0.4;
   }
   if (!weight) return null;
-  const best = ROLES.reduce((a, b) => (score[b] > score[a] ? b : a));
-  const sum = ROLES.reduce((s, r) => s + score[r], 0) || 1;
-  return { role: best, share: score[best] / sum };
+  const sum = ROLES.reduce((s, r) => s + score[r], 0);
+  if (!sum) return null;
+  return Object.fromEntries(ROLES.map((r) => [r, score[r] / sum])) as Record<Role, number>;
+}
+
+function mainRoleOf(shares: Record<Role, number> | null): LivePlayerInfo["mainRole"] {
+  if (!shares) return null;
+  const best = ROLES.reduce((a, b) => (shares[b] > shares[a] ? b : a));
+  return { role: best, share: shares[best] };
 }
 
 export interface LiveGameInfo {
@@ -217,6 +224,13 @@ export async function getLiveGameInfo(platform: Platform, puuid: string): Promis
   const roleGames = classic ? await getChampionRoleGames().catch(() => null) : null;
   // Partidas recientes de cada jugador, también para encontrar premades.
   const matchesOf = new Map<string, Match[]>();
+  // Líneas que suele jugar cada uno: ayudan a estimar la línea de los rivales (por ejemplo, un tirador con Aatrox).
+  const rolesOf = new Map<string, Record<Role, number>>();
+  const sharesOf = (id: string, top: ChampionMastery[] | null, recent: LiveRecentGame[] | null) => {
+    const shares = roleSharesOf(top, recent, roleGames);
+    if (shares) rolesOf.set(id, shares);
+    return shares;
+  };
 
   const players = await Promise.all(
     game.participants.map(async (p): Promise<LivePlayerInfo> => {
@@ -274,7 +288,7 @@ export async function getLiveGameInfo(platform: Platform, puuid: string): Promis
         mastery: mastery ? { level: mastery.championLevel, points: mastery.championPoints, lastPlayTime: mastery.lastPlayTime } : null,
         recent,
         role: null,
-        mainRole: classic ? mainRoleOf(top, recent, roleGames) : null,
+        mainRole: classic ? mainRoleOf(sharesOf(p.puuid, top, recent)) : null,
         premade: null,
         metBefore: null,
       };
@@ -298,7 +312,12 @@ export async function getLiveGameInfo(platform: Platform, puuid: string): Promis
   if (classic) {
     if (roleGames) {
       const sorted = [100, 200].flatMap((teamId) =>
-        sortByLane(players.filter((p) => p.teamId === teamId), roleGames).map(({ player, role }) => ({ ...player, role })),
+        sortByLane(
+          players
+            .filter((p) => p.teamId === teamId)
+            .map((p) => ({ championId: p.championId, spell1Id: p.spell1Id, spell2Id: p.spell2Id, rolePrefs: rolesOf.get(p.puuid) ?? null, p })),
+          roleGames,
+        ).map(({ player, role }) => ({ ...player.p, role })),
       );
       if (sorted.length === players.length) players.splice(0, players.length, ...sorted);
     }

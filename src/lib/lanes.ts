@@ -1,7 +1,8 @@
 /**
  * Línea de cada jugador en una partida en curso. La API de espectador no la trae: se deduce del
- * campeón (en qué rol se juega más, según las partidas agregadas) y de Aplastar, que casi siempre
- * es de la jungla. Se prueba cada reparto posible de las 5 líneas y se queda el más probable.
+ * campeón (en qué rol se juega más, según las partidas agregadas), de Aplastar, que casi siempre
+ * es de la jungla, y, si se conoce, de la línea que suele jugar cada uno. Se prueba cada reparto
+ * posible de las 5 líneas y se queda el más probable.
  */
 import { ROLES, type Role } from "./constants";
 
@@ -11,6 +12,8 @@ interface LanePlayer {
   championId: number;
   spell1Id: number;
   spell2Id: number;
+  /** Cuánto juega el jugador cada línea (suma 1), si se conoce su historial. */
+  rolePrefs?: Partial<Record<Role, number>> | null;
 }
 
 /** Todas las formas de ordenar los 5 roles (120). */
@@ -26,6 +29,9 @@ function logChance(p: LanePlayer, role: Role, roleGames: Record<string, Partial<
   let chance = ((games[role] ?? 0) + 1) / (total + ROLES.length);
   const smite = p.spell1Id === SMITE || p.spell2Id === SMITE;
   if (role === "JUNGLE") chance *= smite ? 50 : 0.02;
+  // Lo que suele jugar el jugador: un tirador que elige Aatrox casi seguro va a la línea inferior.
+  // El piso evita que un jugador fuera de su línea habitual quede imposible.
+  if (p.rolePrefs) chance *= 0.05 + (p.rolePrefs[role] ?? 0);
   return Math.log(chance);
 }
 

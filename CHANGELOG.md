@@ -2,6 +2,10 @@
 
 Cada versión publicada, de la más nueva a la más vieja. El texto de cada versión es también el de su página de descarga en GitHub (lo toma `scripts/publicar-version.ps1`).
 
+## 0.2.32 (09-12-2026)
+
+- La línea de los rivales en la pantalla de carga se estima mejor: además del campeón y de Aplastar, cuenta la línea que suele jugar cada jugador. Por ejemplo, un tirador que elige Aatrox ya no queda en la línea superior, y el rival de línea marcado es el correcto.
+
 ## 0.2.31 (26-11-2026)
 
 - Nuevo recuadro "Historial de rangos" en el perfil: el rango máximo de cada temporada en Solo/Dúo y Flexible, y con qué rango terminó. Riot entrega esta temporada y la anterior; RiftLab guarda lo que ve de cada jugador para ir sumando las siguientes. Funciona en la app de escritorio con jugadores de tu servidor.

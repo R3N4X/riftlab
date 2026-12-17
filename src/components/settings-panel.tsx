@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { LEGAL_NOTICE_EN, LEGAL_NOTICE_ES, PLATFORMS, type Platform } from "@/lib/constants";
 import { profilePath, type ActionResult, type AutoImportParts, type DesktopSettings, type UpdateStatus } from "@/lib/live";
 import { setPreferredPlatform, usePreferredPlatform } from "@/lib/preferences";
+import type { RemoteStatus } from "@/lib/remote";
 import { updateDesktopSettings, useDesktopAccount, useDesktopSettings } from "./live-client";
 import {
   ChoiceGroup,
@@ -56,6 +57,7 @@ export function SettingsPanel({ patch }: { patch: string }) {
       <SearchSection />
       {isDesktop && settings && <GamesSection settings={settings} />}
       {isDesktop && settings && <ChampSelectSection settings={settings} />}
+      {isDesktop && <RemoteSection />}
       {isDesktop && settings && <StartupSection settings={settings} />}
       {isDesktop && settings && <ApiKeySection settings={settings} />}
       {isDesktop && <UpdatesSection />}
@@ -364,6 +366,136 @@ function ChampSelectSection({ settings }: { settings: DesktopSettings }) {
           ))}
         </div>
       </div>
+    </SettingsCard>
+  );
+}
+
+/* ---------- Control desde el celular ---------- */
+
+const REMOTE_SERVER: Record<RemoteStatus["server"], string> = {
+  off: "Apagado",
+  connecting: "Conectando con el servidor del grupo…",
+  online: "Listo para el celular",
+  error: "Sin conexión",
+};
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className={secondaryButton}
+      onClick={() =>
+        void navigator.clipboard.writeText(text).then(() => {
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+        })
+      }
+    >
+      {done ? "Copiado" : label}
+    </button>
+  );
+}
+
+function RemoteSection() {
+  const [status, setStatus] = useState<RemoteStatus | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    const bridge = window.riftlab;
+    if (!bridge?.getRemote) return;
+    void bridge.getRemote().then(setStatus);
+    return bridge.onRemote(setStatus);
+  }, []);
+
+  if (!status) return null;
+  const set = (patch: Parameters<NonNullable<typeof window.riftlab>["setRemote"]>[0]) => void window.riftlab!.setRemote(patch).then(setStatus);
+  const online = status.server === "online";
+
+  return (
+    <SettingsCard
+      title="Control desde el celular"
+      description="Acepta la partida, bloquea, elige campeón, runas, hechizos y aspecto desde la app de RiftLab en tu iPhone. Cada acción la decides tú en el celular; la partida se juega en el PC."
+    >
+      {!status.available ? (
+        <p className="text-sm text-muted">Necesita el servidor del grupo, y esta instalación no lo tiene configurado.</p>
+      ) : (
+        <>
+          <Toggle
+            label="Permitir el control desde el celular"
+            hint="RiftLab tiene que estar abierto en el PC para que el celular lo vea."
+            checked={status.enabled}
+            onChange={(enabled) => set({ enabled })}
+          />
+
+          {status.enabled && (
+            <>
+              <p className="mt-4 flex items-center gap-1.5 text-sm" role="status">
+                <span className={`h-2 w-2 rounded-full ${online ? "bg-win" : status.server === "error" ? "bg-loss" : "bg-gold"}`} aria-hidden="true" />
+                {REMOTE_SERVER[status.server]}
+                {online && status.phones > 0 && ` · ${status.phones === 1 ? "1 celular conectado" : `${status.phones} celulares conectados`}`}
+                {status.message && !online && <span className="text-dim"> · {status.message}</span>}
+              </p>
+
+              {status.qr && status.code && (
+                <div className="mt-4 flex flex-wrap items-start gap-5 border-t border-line pt-4">
+                  <img src={status.qr} alt="Código QR para vincular la app del iPhone" width={168} height={168} className="rounded-md" />
+                  <div className="min-w-56 flex-1 space-y-2 text-sm">
+                    <p className="font-medium">Vincular el iPhone</p>
+                    <p className="text-muted">
+                      Escanea el código con la cámara del iPhone y toca el aviso para abrirlo en RiftLab. También puedes pegar el código en
+                      la app, en Control del PC.
+                    </p>
+                    <p className="font-mono text-xs tracking-wider text-ink">{status.code}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <CopyButton text={status.code.replace(/ /g, "")} label="Copiar código" />
+                      {confirmReset ? (
+                        <button
+                          type="button"
+                          className={secondaryButton}
+                          onClick={() => {
+                            setConfirmReset(false);
+                            set({ regenerate: true });
+                          }}
+                        >
+                          Sí, crear un código nuevo
+                        </button>
+                      ) : (
+                        <button type="button" className={secondaryButton} onClick={() => setConfirmReset(true)}>
+                          Desvincular celulares
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs text-dim">
+                      {confirmReset
+                        ? "Los celulares vinculados dejan de funcionar hasta que escaneen el código nuevo."
+                        : "Quien tenga este código puede manejar tu selección de campeones: no lo compartas."}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-4 space-y-2 border-t border-line pt-4">
+                <Toggle
+                  label="Avisarme en el celular"
+                  hint="Cuando sale partida y cuando te toca bloquear o elegir. Llega con la app gratuita ntfy (App Store), aunque RiftLab esté cerrado en el iPhone."
+                  checked={status.notify}
+                  onChange={(notify) => set({ notify })}
+                />
+                {status.notify && status.topic && (
+                  <div className="space-y-2 border-l border-line pl-4 text-sm">
+                    <p className="text-muted">
+                      En ntfy, toca + y suscríbete a este tema (servidor ntfy.sh). Solo lleva el aviso, sin datos de tu cuenta.
+                    </p>
+                    <p className="font-mono text-xs break-all text-ink">{status.topic}</p>
+                    <CopyButton text={status.topic} label="Copiar tema" />
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </>
+      )}
     </SettingsCard>
   );
 }

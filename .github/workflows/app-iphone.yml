@@ -1,0 +1,106 @@
+# Compila la app del iPhone (movil/) en una Mac de GitHub y deja un .ipa sin firmar.
+# SideStore lo firma con tu Apple ID al instalarlo (ver movil/README.md).
+# Se corre a mano: pestaña Actions → "App del iPhone" → Run workflow.
+name: App del iPhone
+
+on:
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Publicar el .ipa como versión de prueba en Releases (para descargarlo desde el iPhone)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: app-iphone
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: movil
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: movil/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      # La dirección y el código del intermediario del grupo quedan dentro de la app, igual que en el
+      # instalador de Windows. Vienen de los secretos del repositorio, no del código.
+      - name: Datos del intermediario
+        env:
+          PROXY_URL: ${{ secrets.RIFTLAB_PROXY_URL }}
+          PROXY_CODE: ${{ secrets.RIFTLAB_PROXY_CODE }}
+        run: |
+          if [ -z "$PROXY_URL" ] || [ -z "$PROXY_CODE" ]; then
+            echo "::error::Faltan los secretos RIFTLAB_PROXY_URL y RIFTLAB_PROXY_CODE en Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          printf 'EXPO_PUBLIC_RIFTLAB_PROXY_URL=%s\nEXPO_PUBLIC_RIFTLAB_PROXY_CODE=%s\n' "$PROXY_URL" "$PROXY_CODE" > .env.local
+
+      - name: Generar el proyecto de Xcode
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Compilar sin firmar
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace ios/RiftLab.xcworkspace \
+            -scheme RiftLab \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination generic/platform=iOS \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -n 80
+
+      - name: Armar el .ipa
+        id: ipa
+        run: |
+          VERSION=$(node -p "require('./app.json').expo.version")
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/RiftLab.app Payload/
+          zip -qry "RiftLab-$VERSION.ipa" Payload
+          ls -lh "RiftLab-$VERSION.ipa"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RiftLab-iphone-${{ steps.ipa.outputs.version }}
+          path: movil/RiftLab-${{ steps.ipa.outputs.version }}.ipa
+          retention-days: 14
+
+      # Va como "pre-release" y sin marcar como la última: así la app de Windows, que busca sus
+      # actualizaciones en la última versión publicada, no la confunde con una suya.
+      - name: Publicar en Releases
+        if: ${{ inputs.publicar }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ipa.outputs.version }}
+        run: |
+          TAG="movil-v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "RiftLab-$VERSION.ipa" --clobber
+          else
+            gh release create "$TAG" "RiftLab-$VERSION.ipa" \
+              --target "$GITHUB_SHA" \
+              --title "RiftLab para iPhone $VERSION" \
+              --notes "App para iPhone, sin firmar. Se instala con SideStore (ver movil/README.md)." \
+              --prerelease --latest=false
+          fi

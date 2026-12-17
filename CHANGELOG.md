@@ -2,6 +2,11 @@
 
 Cada versión publicada, de la más nueva a la más vieja. El texto de cada versión es también el de su página de descarga en GitHub (lo toma `scripts/publicar-version.ps1`).
 
+## 0.2.33 (16-12-2026)
+
+- Nuevo: control desde el celular. En Ajustes → Control desde el celular escaneas un código QR con el iPhone y, con la app de RiftLab para iPhone, puedes armar la sala, buscar partida, aceptarla, bloquear y fijar campeón, pedir o aceptar intercambios y elegir hechizos, runas y aspecto sin estar frente al PC. Cada acción la decides tú en el celular; la partida se sigue jugando en el PC.
+- Opcional: aviso al celular con la app gratuita ntfy cuando sale partida y cuando te toca bloquear o elegir.
+
 ## 0.2.32 (09-12-2026)
 
 - La línea de los rivales en la pantalla de carga se estima mejor: además del campeón y de Aplastar, cuenta la línea que suele jugar cada jugador. Por ejemplo, un tirador que elige Aatrox ya no queda en la línea superior, y el rival de línea marcado es el correcto.

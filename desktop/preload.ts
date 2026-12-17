@@ -15,6 +15,7 @@ import type {
   TftPlanPayload,
   UpdateStatus,
 } from "../src/lib/live";
+import type { RemoteStatus } from "../src/lib/remote";
 
 const bridge: DesktopBridge = {
   getState: () => ipcRenderer.invoke("live:get"),
@@ -67,6 +68,13 @@ const bridge: DesktopBridge = {
   checkForUpdates: () => ipcRenderer.invoke("update:check"),
   setUpdateUrl: (url: string) => ipcRenderer.invoke("update:set-url", url),
   installUpdate: () => ipcRenderer.invoke("update:install"),
+  getRemote: () => ipcRenderer.invoke("remote:get"),
+  setRemote: (patch) => ipcRenderer.invoke("remote:set", patch),
+  onRemote: (callback) => {
+    const listener = (_e: IpcRendererEvent, status: RemoteStatus) => callback(status);
+    ipcRenderer.on("remote:status", listener);
+    return () => ipcRenderer.removeListener("remote:status", listener);
+  },
 };
 
 contextBridge.exposeInMainWorld("riftlab", bridge);

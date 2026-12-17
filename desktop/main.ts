@@ -34,6 +34,9 @@ import {
   type UpdateStatus,
 } from "../src/lib/live";
 import { autoUpdater } from "electron-updater";
+import QRCode from "qrcode";
+import type { RemotePatch, RemoteStatus } from "../src/lib/remote";
+import { RemoteControl, formatKey, newRemoteKey, ntfyTopic } from "./control";
 import { LeagueClient } from "./lcu";
 
 const ROOT = join(__dirname, "..", "..");
@@ -111,6 +114,8 @@ interface StoredSettings {
   autoAccept?: boolean;
   /** Dirección de las actualizaciones automáticas (carpeta con latest.yml). */
   updateUrl?: string;
+  /** Control desde el celular: la llave se crea al prenderlo y cambia con "Desvincular celulares". */
+  remote?: { enabled?: boolean; notify?: boolean; key?: string };
 }
 
 const settingsFile = () => join(app.getPath("userData"), "ajustes.json");
@@ -520,6 +525,7 @@ const league = new LeagueClient((state) => {
   }
   handleReadyCheck(state.phase, lastPhase);
   lastPhase = state.phase;
+  remote.onLeagueState();
 
   // La flotante se abre al empezar una partida de TFT y se cierra al terminar.
   const settings = currentSettings();
@@ -715,6 +721,7 @@ ipcMain.handle("settings:set", (_e, patch: SettingsPatch) => {
 function applySettings(): DesktopSettings {
   const settings = currentSettings();
   league.flashKey = settings.flashKey;
+  remote.autoAccept = settings.autoAccept;
   if (settings.games === "lol") overlay?.close();
   win?.webContents.send("settings:changed", settings);
   overlay?.webContents.send("settings:changed", settings);
@@ -756,6 +763,57 @@ ipcMain.handle("settings:api-key", async (_e, raw: string): Promise<ActionResult
           : "Clave quitada: RiftLab usa el servidor del grupo y se reinicia."
       : "Clave guardada. En modo desarrollo, next dev sigue usando la del .env.local.",
   };
+});
+
+/* ---------- Control desde el celular ---------- */
+
+const remote = new RemoteControl(league, () => void sendRemoteStatus());
+
+/** Conecta con la sala del intermediario si el control está prendido (o lo apaga). */
+function applyRemote() {
+  const r = readSettings().remote;
+  const proxy = groupProxy();
+  remote.autoAccept = currentSettings().autoAccept;
+  // RIFTLAB_CONTROL_URL permite probar contra un intermediario local (wrangler dev).
+  const url = process.env.RIFTLAB_CONTROL_URL ?? proxy?.RIFTLAB_PROXY_URL;
+  remote.configure(r?.enabled && r.key && url && proxy ? { url, code: proxy.RIFTLAB_PROXY_CODE, key: r.key, notify: Boolean(r.notify) } : null);
+}
+
+let qrCache: { link: string; qr: string } | null = null;
+
+async function remoteStatus(): Promise<RemoteStatus> {
+  const r = readSettings().remote ?? {};
+  const key = r.enabled && r.key ? r.key : null;
+  const link = key ? `riftlab://vincular?k=${key}` : null;
+  if (link && qrCache?.link !== link)
+    qrCache = { link, qr: await QRCode.toDataURL(link, { margin: 1, width: 240, color: { dark: "#080c13", light: "#e6eaf0" } }) };
+  return {
+    available: Boolean(groupProxy()),
+    enabled: Boolean(r.enabled),
+    notify: Boolean(r.notify),
+    ...remote.connection,
+    code: key ? formatKey(key) : null,
+    link,
+    qr: link ? qrCache!.qr : null,
+    topic: key ? ntfyTopic(key) : null,
+  };
+}
+
+async function sendRemoteStatus() {
+  if (win) win.webContents.send("remote:status", await remoteStatus());
+}
+
+ipcMain.handle("remote:get", () => remoteStatus());
+ipcMain.handle("remote:set", async (_e, patch: RemotePatch) => {
+  const settings = readSettings();
+  const r = { ...settings.remote };
+  if (typeof patch?.enabled === "boolean") r.enabled = patch.enabled;
+  if (typeof patch?.notify === "boolean") r.notify = patch.notify;
+  // Llave nueva: los celulares vinculados quedan fuera hasta escanear el QR nuevo.
+  if (patch?.regenerate === true || (r.enabled && !r.key)) r.key = newRemoteKey();
+  writeSettings({ ...settings, remote: r });
+  applyRemote();
+  return remoteStatus();
 });
 
 ipcMain.handle("live:get", () => league.state);
@@ -880,6 +938,7 @@ app.whenReady().then(async () => {
   ensureStartMenuShortcut();
   league.flashKey = currentSettings().flashKey;
   league.start();
+  applyRemote();
   if (!SMOKE) globalShortcut.register(OVERLAY_SHORTCUT, () => void toggleOverlay());
   try {
     await createWindow();
@@ -889,6 +948,9 @@ app.whenReady().then(async () => {
       setInterval(checkUpdates, 6 * 60 * 60 * 1000);
     }
     if (SMOKE) {
+      // Página opcional (RIFTLAB_SMOKE_PATH=/ajustes) antes del informe y la captura.
+      const smokePath = process.env.RIFTLAB_SMOKE_PATH;
+      if (smokePath && win && appBase) await win.loadURL(`${appBase}${smokePath}`);
       await new Promise((r) => setTimeout(r, Number(process.env.RIFTLAB_SMOKE_WAIT ?? 6000)));
       const report = await win?.webContents.executeJavaScript(
         `window.riftlab.getState().then((s) => ({ title: document.title, url: location.href, connected: s.connected, phase: s.phase, main: document.querySelector("main")?.innerText.slice(0, 160) }))`,

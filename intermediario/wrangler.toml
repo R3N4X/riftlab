@@ -5,3 +5,13 @@ name = "riftlab"
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
 workers_dev = true
+
+# Salas de control (celular ↔ PC): un Durable Object por PC vinculado. En el plan gratis tienen que
+# usar SQLite, aunque la sala no guarda nada.
+[[durable_objects.bindings]]
+name = "CONTROL"
+class_name = "ControlRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ControlRoom"]

@@ -4,11 +4,19 @@
  *
  * Ruta: /{host}/{ruta de Riot}, por ejemplo /la2/lol/summoner/v4/summoners/by-puuid/...
  * Cada consulta trae el código del grupo en X-RiftLab-Code (viene dentro del instalador).
+ *
+ * Además, /control/{sala} abre la conexión en tiempo real entre RiftLab de escritorio y la app del
+ * iPhone (ver control.ts). El código del grupo y la llave van en el primer mensaje, no en la dirección.
  */
+
+import { ControlRoom } from "./control";
+
+export { ControlRoom };
 
 interface Env {
   RIOT_API_KEY: string;
   GROUP_CODE: string;
+  CONTROL: DurableObjectNamespace;
 }
 
 interface Ctx {
@@ -34,6 +42,15 @@ export default {
   async fetch(request: Request, env: Env, ctx: Ctx): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/") return json({ servicio: "RiftLab", ok: true }, 200);
+
+    const control = url.pathname.match(/^\/control\/([0-9a-f]{64})$/);
+    if (control) {
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "Se espera una conexión WebSocket." }, 426);
+      const headers = new Headers(request.headers);
+      headers.set("X-RiftLab-Room", control[1]);
+      return env.CONTROL.get(env.CONTROL.idFromName(control[1])).fetch(new Request(request, { headers }));
+    }
+
     if (request.method !== "GET") return json({ error: "Solo se aceptan consultas GET." }, 405);
     if (!env.GROUP_CODE || request.headers.get("X-RiftLab-Code") !== env.GROUP_CODE)
       return json({ error: "Código del grupo inválido." }, 403, { "X-RiftLab-Proxy": "denied" });

@@ -4,6 +4,7 @@
  * Sin dependencias: lo importan ambos lados.
  */
 import type { Platform, Role } from "./constants";
+import type { RemotePatch, RemoteStatus } from "./remote";
 
 export type GamePhase =
   | "None"
@@ -285,6 +286,10 @@ export interface DesktopBridge {
   getRankHistory(gameName: string, tagLine: string, platform: string): Promise<RankHistory | null>;
   /** Muestra u oculta la ventana flotante de TFT; devuelve si quedó visible. */
   toggleTftOverlay(): Promise<boolean>;
+  /** Control desde el celular: QR para vincular, conexión con el servidor y avisos. */
+  getRemote(): Promise<RemoteStatus>;
+  setRemote(patch: RemotePatch): Promise<RemoteStatus>;
+  onRemote(callback: (status: RemoteStatus) => void): () => void;
 }
 
 declare global {

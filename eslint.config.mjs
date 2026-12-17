@@ -20,6 +20,7 @@ const eslintConfig = defineConfig([
     "desktop/dist/**", "dist-installer/**",
     // Intermediario de Cloudflare: lo compila wrangler.
     "intermediario/**",
+    "movil/**",
   ]),
 ]);
 

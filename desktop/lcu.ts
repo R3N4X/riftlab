@@ -546,6 +546,15 @@ export class LeagueClient {
     this.publish({ connected: true, phase, summoner, champSelect, game, tft, mastery, lastGame, friends });
   }
 
+  /**
+   * Consulta directa al cliente, para el control desde el celular (desktop/control.ts, que decide
+   * qué rutas se pueden tocar). null si el cliente no está abierto o no respondió.
+   */
+  async call<T>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T } | null> {
+    if (!this.creds) return null;
+    return request<T>(this.creds, method, path, body).catch(() => null);
+  }
+
   /* ---------- Acciones ---------- */
 
   async importRunes(page: RunePagePayload): Promise<ActionResult> {

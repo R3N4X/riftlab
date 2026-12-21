@@ -2,6 +2,10 @@
 
 Cada versión publicada, de la más nueva a la más vieja. El texto de cada versión es también el de su página de descarga en GitHub (lo toma `scripts/publicar-version.ps1`).
 
+## 0.2.34 (20-12-2026)
+
+- Corregido: al abrir RiftLab durante la selección de campeones a veces aparecía "RiftLab no pudo iniciar" (ERR_ABORTED). Ahora la app abre normal y salta a En vivo.
+
 ## 0.2.33 (16-12-2026)
 
 - Nuevo: control desde el celular. En Ajustes → Control desde el celular escaneas un código QR con el iPhone y, con la app de RiftLab para iPhone, puedes armar la sala, buscar partida, aceptarla, bloquear y fijar campeón, pedir o aceptar intercambios y elegir hechizos, runas y aspecto sin estar frente al PC. Cada acción la decides tú en el celular; la partida se sigue jugando en el PC.

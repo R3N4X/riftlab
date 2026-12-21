@@ -334,6 +334,20 @@ function openOutside(target: string) {
   void shell.openExternal(target);
 }
 
+/**
+ * Carga una página de la app en una ventana. Si otra navegación la reemplaza antes de terminar
+ * (por ejemplo, el salto a En vivo al entrar a la selección mientras la app abre), Electron rechaza
+ * con ERR_ABORTED: no es un error, porque la otra página sigue cargando.
+ */
+async function loadPage(target: BrowserWindow | null, url: string) {
+  try {
+    await target?.loadURL(url);
+  } catch (err) {
+    if ((err as { code?: string } | null)?.code === "ERR_ABORTED" || String(err).includes("ERR_ABORTED")) return;
+    throw err;
+  }
+}
+
 async function createWindow() {
   win = new BrowserWindow({
     width: 1440,
@@ -383,7 +397,7 @@ async function createWindow() {
   };
   win.webContents.setWindowOpenHandler(({ url: target }) => {
     if (DEBUG) console.log("[debug] ventana nueva:", target);
-    if (isInternal(target)) void win?.loadURL(target);
+    if (isInternal(target)) loadPage(win, target).catch(() => {});
     else openOutside(target);
     return { action: "deny" };
   });
@@ -421,7 +435,7 @@ async function createWindow() {
   // Si se cierra la ventana principal, la flotante de TFT no debe quedar sola.
   win.on("closed", () => overlay?.close());
 
-  await win.loadURL(account && currentSettings().openOnProfile ? `${url}${profilePath(account)}` : url);
+  await loadPage(win, account && currentSettings().openOnProfile ? `${url}${profilePath(account)}` : url);
 }
 
 /* ---------- Ventana flotante de TFT ---------- */
@@ -477,7 +491,7 @@ function showOverlay() {
     openOutside(target);
     return { action: "deny" };
   });
-  void overlay.loadURL(`${appBase}/tft/partida?flotante=1`);
+  loadPage(overlay, `${appBase}/tft/partida?flotante=1`).catch(() => {});
 }
 
 function toggleOverlay(): boolean {
@@ -520,7 +534,7 @@ const league = new LeagueClient((state) => {
     setTimeout(() => {
       if (!win || !appBase || league.state.phase !== "ChampSelect") return;
       const current = win.webContents.getURL();
-      if (!current.startsWith(appBase) || new URL(current).pathname !== "/en-vivo") void win.loadURL(`${appBase}/en-vivo`);
+      if (!current.startsWith(appBase) || new URL(current).pathname !== "/en-vivo") loadPage(win, `${appBase}/en-vivo`).catch(() => {});
     }, 2000);
   }
   handleReadyCheck(state.phase, lastPhase);
@@ -541,7 +555,7 @@ const league = new LeagueClient((state) => {
   saveAccount(next);
   // Primera vez que se detecta la cuenta: si seguías en el inicio, se abre tu perfil.
   if (firstTime && currentSettings().openOnProfile && win && appBase && new URL(win.webContents.getURL() || appBase).pathname === "/")
-    void win.loadURL(`${appBase}${profilePath(next)}`);
+    loadPage(win, `${appBase}${profilePath(next)}`).catch(() => {});
 });
 
 /* ---------- Aceptar la partida sola ---------- */
@@ -950,7 +964,7 @@ app.whenReady().then(async () => {
     if (SMOKE) {
       // Página opcional (RIFTLAB_SMOKE_PATH=/ajustes) antes del informe y la captura.
       const smokePath = process.env.RIFTLAB_SMOKE_PATH;
-      if (smokePath && win && appBase) await win.loadURL(`${appBase}${smokePath}`);
+      if (smokePath && win && appBase) await loadPage(win, `${appBase}${smokePath}`);
       await new Promise((r) => setTimeout(r, Number(process.env.RIFTLAB_SMOKE_WAIT ?? 6000)));
       const report = await win?.webContents.executeJavaScript(
         `window.riftlab.getState().then((s) => ({ title: document.title, url: location.href, connected: s.connected, phase: s.phase, main: document.querySelector("main")?.innerText.slice(0, 160) }))`,
